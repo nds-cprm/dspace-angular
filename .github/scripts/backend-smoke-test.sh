@@ -95,7 +95,10 @@ echo "== Servidor (UID $UID_ARB, grupo 0, rootfs somente leitura)"
 docker run -d --name smoke-be --network "$NET" -p 18080:8080 \
   --user "$UID_ARB:0" --read-only "${TMPFS[@]}" "${ENV[@]}" "$IMAGE" >/dev/null
 wait_api smoke-be 18080 || fail "a API não respondeu 200 (UID arbitrário, rootfs somente leitura)"
-docker logs smoke-be 2>&1 | grep -q 'Started ServerBootApplication' \
+# Logs numa variável: com pipefail, "docker logs | grep -q" falha quando o grep
+# acha a linha e fecha o pipe antes do fim (SIGPIPE no docker logs).
+be_logs="$(docker logs smoke-be 2>&1)"
+grep -q 'Started ServerBootApplication' <<<"$be_logs" \
   || fail "o log da aplicação não saiu no console"
 if docker exec smoke-be touch /dspace/config/smoke 2>/dev/null; then
   fail "o rootfs deveria ser somente leitura"
