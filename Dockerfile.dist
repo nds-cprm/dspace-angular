@@ -12,23 +12,35 @@ RUN apk add --update python3 make g++ && rm -rf /var/cache/apk/*
 
 WORKDIR /app
 COPY package.json yarn.lock ./
+# O binário do Cypress (testes de ponta a ponta) não é usado no build nem na
+# imagem final: sem o download, o "yarn install" fica mais rápido e não falha
+# se download.cypress.io estiver inacessível.
+ENV CYPRESS_INSTALL_BINARY=0
 RUN yarn install --network-timeout 300000
 
 ENV NODE_OPTIONS="--max_old_space_size=4096"
 
 ADD . /app/
 RUN yarn build:prod
+# Grupo 0 com as permissões do dono (ver o estágio final). Feito aqui para o
+# COPY levar as permissões sem duplicar a camada de /app/dist.
+RUN chmod -R g=u /app/dist
 
 FROM node:18-alpine
 RUN npm install --global pm2
 
-COPY --chown=node:node --from=build /app/dist /app/dist
-COPY --chown=node:node config /app/config
-COPY --chown=node:node docker/dspace-ui.json /app/dspace-ui.json
+# Não-root com UID arbitrário (OpenShift/OKD: UID aleatório, grupo 0). Na
+# subida, o SSR grava /app/dist/browser/assets/config.json; com /app só do
+# usuário node, outro UID falha com EACCES e os processos do pm2 entram em loop.
+COPY --chown=node:0 --from=build /app/dist /app/dist
+COPY --chown=node:0 --chmod=g=u config /app/config
+COPY --chown=node:0 --chmod=g=u docker/dspace-ui.json /app/dspace-ui.json
 
 WORKDIR /app
-USER node
-ENV NODE_ENV=production
+# UID numérico com grupo 0: o Kubernetes aceita runAsNonRoot sem runAsUser.
+USER 1000:0
+ENV NODE_ENV=production \
+    PM2_HOME=/tmp/.pm2
 EXPOSE 4000
 
-CMD pm2-runtime start dspace-ui.json --json
+CMD ["pm2-runtime", "start", "dspace-ui.json", "--json"]
