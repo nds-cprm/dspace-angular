@@ -1,0 +1,4 @@
+# Só o entrypoint entra no contexto de build: local.cfg, dumps e logs deste
+# diretório não vão para a imagem nem para o cache do builder.
+*
+!entrypoint.sh
