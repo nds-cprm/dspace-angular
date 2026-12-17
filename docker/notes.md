@@ -47,6 +47,7 @@ gh workflow run frontend-image.yml -R nds-cprm/dspace-angular --ref rigeo
 * O job `test` dos dois workflows passa o [Trivy](https://trivy.dev/) na imagem amd64 depois do teste de fumaça, em todos os eventos, inclusive nos pull requests. Ele relata as vulnerabilidades `HIGH` e `CRITICAL` que já têm correção, nos pacotes do sistema e nas bibliotecas da aplicação (jars do backend, `node_modules` do frontend). Os resultados aparecem em dois lugares:
   * no resumo da execução, em tabela;
   * na aba **Security > Code scanning** do repositório (SARIF, categorias `trivy-backend` e `trivy-frontend`), que guarda o histórico e fecha os alertas quando a vulnerabilidade some. PRs vindos de forks não enviam o SARIF, porque não têm a permissão `security-events: write`.
+* A aba mostra por padrão só o branch padrão (`main`). Os alertas da `rigeo` aparecem com o filtro `branch:rigeo`. A origem de cada alerta vem marcada: a ferramenta é `Trivy (ndscprm/dspace)` ou `Trivy (ndscprm/dspace-angular)` (filtro `tool:"Trivy (ndscprm/dspace)"`), e o caminho começa pelo repositório da imagem (por exemplo, `ndscprm/dspace/dspace/lib/...jar`; nos pacotes do sistema, só `ndscprm/dspace`).
 * As opções ficam no `env` de cada workflow:
   * `SCAN_SEVERITY`: severidades relatadas (padrão `HIGH,CRITICAL`);
   * `SCAN_EXIT_CODE`: com `0` (padrão), o scan só relata; com `1`, o job `test` falha quando houver achados, e a imagem não é publicada. Os PRs também passam a falhar;
