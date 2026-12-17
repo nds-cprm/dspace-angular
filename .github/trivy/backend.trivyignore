@@ -1,0 +1,10 @@
+# Vulnerabilidades aceitas no scan do Trivy da imagem do backend
+# (job "test" de .github/workflows/backend-image.yml).
+# Uma por linha, pelo identificador (CVE-..., GHSA-...). Sempre com o motivo e
+# uma data para rever, por exemplo:
+#
+#   # <pacote> <versão> vem da imagem dspace/dspace:dspace-8.1, sem correção compatível;
+#   # rever ao atualizar o DSpace
+#   CVE-0000-00000 exp:2027-01-31
+#
+# O "exp:AAAA-MM-DD" faz o Trivy voltar a relatar a vulnerabilidade depois da data.
