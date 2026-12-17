@@ -135,6 +135,19 @@ jobs:
           output: trivy.sarif
           exit-code: '0'
 
+      # Marca a origem nos alertas: a ferramenta vira "Trivy (<repositório da
+      # imagem>)", que dá para filtrar na aba Security (tool:), e os caminhos
+      # ganham o repositório como prefixo (os pacotes do sistema apareceriam
+      # com o nome local do build, local/dspace-backend)
+      - name: Mark SARIF source
+        run: |
+          jq --arg tool "Trivy ($IMAGE_REPO)" --arg repo "$IMAGE_REPO" --arg local local/dspace-backend '
+            .runs[].tool.driver.name = $tool
+            | (.runs[].results[]?.locations[]?.physicalLocation.artifactLocation.uri) |=
+                (if . == $local then $repo else $repo + "/" + . end)
+          ' trivy.sarif > trivy-marked.sarif
+          mv trivy-marked.sarif trivy.sarif
+
       # PRs de forks não recebem security-events: write
       - name: Upload to Code scanning
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
