@@ -14,6 +14,10 @@
 # (.github/scripts/next-tag.sh). As tags existentes não são sobrescritas, e a
 # dspace-8.1 (móvel, root) não é alterada.
 #
+# Vulnerabilidades: o job "test" passa o Trivy na imagem amd64 (resumo do job e
+# aba Security > Code scanning). Exceções em .github/trivy/backend.trivyignore.
+# Não bloqueia a publicação enquanto SCAN_EXIT_CODE for 0 (ver docker/notes.md).
+#
 # Secrets do repositório: DOCKERHUB_USERNAME e DOCKERHUB_TOKEN.
 name: Backend image (RIGEO)
 
@@ -26,6 +30,7 @@ on:
       - docker/backend/.dockerignore
       - .github/scripts/backend-smoke-test.sh
       - .github/scripts/next-tag.sh
+      - .github/trivy/backend.trivyignore
       - .github/workflows/backend-image.yml
   pull_request:
     branches: [rigeo]
@@ -48,9 +53,23 @@ env:
   TAG_PREFIX: dspace-8.1
   CONTEXT: docker/backend
 
+  # Trivy (job "test"). Versão fixa: em 19/03/2026 houve uma release maliciosa
+  # (v0.69.4) e as tags do trivy-action foram sequestradas (GHSA-69fq-xp46-6x23).
+  # Por isso nem a action (referenciada por SHA) nem o Trivy usam "latest":
+  # atualize os dois à mão, conferindo as releases e os advisories.
+  SCAN_TRIVY_VERSION: v0.76.2
+  SCAN_SEVERITY: HIGH,CRITICAL
+  # 0: só relata. 1: falha o job (e, com isso, a publicação) quando houver
+  # vulnerabilidade HIGH/CRITICAL com correção que não esteja no trivyignore
+  SCAN_EXIT_CODE: '0'
+
 jobs:
   test:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # Envio do SARIF do Trivy para a aba Security > Code scanning
+      security-events: write
     timeout-minutes: 30
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
@@ -94,6 +113,62 @@ jobs:
 
       - name: Smoke test
         run: .github/scripts/backend-smoke-test.sh local/dspace-backend:smoke
+
+      # Vulnerabilidades com o Trivy na imagem amd64 já carregada, em todos os
+      # eventos (inclusive PRs). Os achados vão para o resumo do job e para a
+      # aba Security > Code scanning (ver docker/notes.md). Como o build
+      # depende deste job, SCAN_EXIT_CODE=1 também bloqueia a publicação.
+      # SARIF para o Code scanning: só o que tem correção, para não encher a
+      # aba com achados sem ação
+      - name: Trivy (SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.SCAN_TRIVY_VERSION }}
+          image-ref: local/dspace-backend:smoke
+          scanners: vuln
+          severity: ${{ env.SCAN_SEVERITY }}
+          ignore-unfixed: true
+          trivyignores: .github/trivy/backend.trivyignore
+          format: sarif
+          # Sem isto, o SARIF traz todas as severidades, ignorando o "severity"
+          limit-severities-for-sarif: true
+          output: trivy.sarif
+          exit-code: '0'
+
+      # PRs de forks não recebem security-events: write
+      - name: Upload to Code scanning
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-backend
+
+      # Tabela no resumo do job; é esta execução que aplica o SCAN_EXIT_CODE
+      - name: Trivy (resumo)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: 'true'
+        with:
+          skip-setup-trivy: true
+          image-ref: local/dspace-backend:smoke
+          scanners: vuln
+          severity: ${{ env.SCAN_SEVERITY }}
+          ignore-unfixed: true
+          trivyignores: .github/trivy/backend.trivyignore
+          format: table
+          output: trivy.txt
+          exit-code: ${{ env.SCAN_EXIT_CODE }}
+
+      - name: Trivy summary
+        if: always() && hashFiles('trivy.txt') != ''
+        run: |
+          {
+            echo "## Trivy: vulnerabilidades ${SCAN_SEVERITY} com correção (amd64)"
+            echo
+            echo '```'
+            cat trivy.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   build:
     needs: test

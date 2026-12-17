@@ -41,3 +41,22 @@ gh workflow run frontend-image.yml -R nds-cprm/dspace-angular --ref rigeo
 ```
 
 * Secrets do repositório: `DOCKERHUB_USERNAME` e `DOCKERHUB_TOKEN`.
+
+6. Verificação de vulnerabilidades (Trivy):
+
+* O job `test` dos dois workflows passa o [Trivy](https://trivy.dev/) na imagem amd64 depois do teste de fumaça, em todos os eventos, inclusive nos pull requests. Ele relata as vulnerabilidades `HIGH` e `CRITICAL` que já têm correção, nos pacotes do sistema e nas bibliotecas da aplicação (jars do backend, `node_modules` do frontend). Os resultados aparecem em dois lugares:
+  * no resumo da execução, em tabela;
+  * na aba **Security > Code scanning** do repositório (SARIF, categorias `trivy-backend` e `trivy-frontend`), que guarda o histórico e fecha os alertas quando a vulnerabilidade some. PRs vindos de forks não enviam o SARIF, porque não têm a permissão `security-events: write`.
+* As opções ficam no `env` de cada workflow:
+  * `SCAN_SEVERITY`: severidades relatadas (padrão `HIGH,CRITICAL`);
+  * `SCAN_EXIT_CODE`: com `0` (padrão), o scan só relata; com `1`, o job `test` falha quando houver achados, e a imagem não é publicada. Os PRs também passam a falhar;
+  * `SCAN_TRIVY_VERSION`: versão do Trivy, fixa.
+* Vulnerabilidades aceitas vão em `.github/trivy/backend.trivyignore` e `.github/trivy/frontend.trivyignore`, uma por linha, com o motivo e uma data de expiração (`CVE-AAAA-NNNNN exp:AAAA-MM-DD`).
+* **Versões fixadas por causa do incidente de 2026.** Em 19/03/2026, o projeto do Trivy teve credenciais roubadas: saiu uma release maliciosa (v0.69.4), e as tags do `aquasecurity/trivy-action` foram trocadas por código que roubava credenciais ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)). Por isso, os workflows referenciam o `trivy-action` pelo SHA do commit, nunca pela tag, e fixam a versão do Trivy, sem `latest`. Ao atualizar, confira as releases e os advisories de [`aquasecurity/trivy`](https://github.com/aquasecurity/trivy/security/advisories) e de [`aquasecurity/trivy-action`](https://github.com/aquasecurity/trivy-action/security/advisories). Depois, troque o SHA (com a tag no comentário) e o `SCAN_TRIVY_VERSION` nos dois workflows.
+* Para rodar o mesmo scan localmente, com a imagem do Trivy na mesma versão:
+
+``` bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.github/trivy:/trivy:ro" \
+  docker.io/aquasec/trivy:0.76.2 image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+  --ignorefile /trivy/backend.trivyignore ndscprm/dspace:<tag>
+```
