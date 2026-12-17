@@ -68,7 +68,17 @@ jobs:
 
       - name: Next tag
         id: tag
-        run: echo "tag=$(.github/scripts/next-tag.sh "$IMAGE_REPO" "$TAG_PREFIX")" >> "$GITHUB_OUTPUT"
+        run: |
+          tag="$(.github/scripts/next-tag.sh "$IMAGE_REPO" "$TAG_PREFIX")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Próxima tag: $IMAGE_REPO:$tag (publicar: $PUBLISH)"
+          if [ "$PUBLISH" = true ]; then
+            echo "### Tag a publicar: \`docker.io/$IMAGE_REPO:$tag\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Próxima tag (não publicada nesta execução): \`docker.io/$IMAGE_REPO:$tag\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
+        env:
+          PUBLISH: ${{ steps.publish.outputs.publish }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
