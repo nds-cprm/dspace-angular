@@ -10,8 +10,11 @@
 # (depois de o workflow ter rodado uma vez na rigeo, por push ou PR):
 #   gh workflow run backend-image.yml -R nds-cprm/dspace-angular --ref rigeo
 #
-# Tag publicada: a próxima da sequência ndscprm/dspace:dspace-8.1-NNN
-# (.github/scripts/next-tag.sh). As tags existentes não são sobrescritas, e a
+# Tags publicadas: a próxima da sequência ndscprm/dspace:dspace-8.1-NNN
+# (.github/scripts/next-tag.sh) e, apontando para a mesma imagem, uma tag
+# estática com a data do build (UTC): dspace-8.1-NNN-AAAAMMDD. Como o Dockerfile
+# roda apt-get upgrade, a data indica até quando as atualizações do sistema
+# foram aplicadas. As tags existentes não são sobrescritas, e a
 # dspace-8.1 (móvel, root) não é alterada.
 #
 # Vulnerabilidades: o job "test" passa o Trivy na imagem amd64 (resumo do job e
@@ -73,6 +76,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      date_tag: ${{ steps.tag.outputs.date_tag }}
       publish: ${{ steps.publish.outputs.publish }}
     steps:
       - name: Checkout
@@ -87,12 +91,18 @@ jobs:
         id: tag
         run: |
           tag="$(.github/scripts/next-tag.sh "$IMAGE_REPO" "$TAG_PREFIX")"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Próxima tag: $IMAGE_REPO:$tag (publicar: $PUBLISH)"
+          # Tag estática com a data do build (UTC), calculada uma vez aqui para
+          # não mudar se a publicação passar da meia-noite
+          date_tag="$tag-$(date -u +%Y%m%d)"
+          {
+            echo "tag=$tag"
+            echo "date_tag=$date_tag"
+          } >> "$GITHUB_OUTPUT"
+          echo "Próximas tags: $IMAGE_REPO:$tag e $IMAGE_REPO:$date_tag (publicar: $PUBLISH)"
           if [ "$PUBLISH" = true ]; then
-            echo "### Tag a publicar: \`docker.io/$IMAGE_REPO:$tag\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Tags a publicar: \`docker.io/$IMAGE_REPO:$tag\` e \`docker.io/$IMAGE_REPO:$date_tag\`" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "### Próxima tag (não publicada nesta execução): \`docker.io/$IMAGE_REPO:$tag\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Próximas tags (não publicadas nesta execução): \`docker.io/$IMAGE_REPO:$tag\` e \`docker.io/$IMAGE_REPO:$date_tag\`" >> "$GITHUB_STEP_SUMMARY"
           fi
         env:
           PUBLISH: ${{ steps.publish.outputs.publish }}
@@ -244,6 +254,7 @@ jobs:
     timeout-minutes: 10
     env:
       TAG: ${{ needs.test.outputs.tag }}
+      DATE_TAG: ${{ needs.test.outputs.date_tag }}
     steps:
       - name: Download digests
         uses: actions/download-artifact@v8
@@ -265,15 +276,21 @@ jobs:
         working-directory: ${{ runner.temp }}/digests
         run: |
           # Não sobrescreve uma tag existente (outra publicação no meio do caminho)
-          if docker buildx imagetools inspect "docker.io/$IMAGE_REPO:$TAG" >/dev/null 2>&1; then
-            echo "::error::a tag $IMAGE_REPO:$TAG já existe"
-            exit 1
-          fi
+          for t in "$TAG" "$DATE_TAG"; do
+            if docker buildx imagetools inspect "docker.io/$IMAGE_REPO:$t" >/dev/null 2>&1; then
+              echo "::error::a tag $IMAGE_REPO:$t já existe"
+              exit 1
+            fi
+          done
+          # As duas tags apontam para o mesmo manifesto
           # shellcheck disable=SC2046
-          docker buildx imagetools create -t "docker.io/$IMAGE_REPO:$TAG" \
+          docker buildx imagetools create \
+            -t "docker.io/$IMAGE_REPO:$TAG" \
+            -t "docker.io/$IMAGE_REPO:$DATE_TAG" \
             $(printf "docker.io/$IMAGE_REPO@sha256:%s " *)
 
       - name: Inspect image
         run: |
           docker buildx imagetools inspect "docker.io/$IMAGE_REPO:$TAG"
-          echo "### Imagem publicada: \`docker.io/$IMAGE_REPO:$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+          docker buildx imagetools inspect "docker.io/$IMAGE_REPO:$DATE_TAG"
+          echo "### Imagem publicada: \`docker.io/$IMAGE_REPO:$TAG\` e \`docker.io/$IMAGE_REPO:$DATE_TAG\`" >> "$GITHUB_STEP_SUMMARY"

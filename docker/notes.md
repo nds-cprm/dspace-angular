@@ -28,11 +28,11 @@ DSPACE_REST_PORT=8080
 
 | Imagem | Dockerfile | Workflow | Tags |
 | :-- | :-- | :-- | :-- |
-| `ndscprm/dspace` (backend) | `docker/backend/Dockerfile` | `.github/workflows/backend-image.yml` | `dspace-8.1-NNN` |
-| `ndscprm/dspace-angular` (frontend) | `Dockerfile.dist` | `.github/workflows/frontend-image.yml` | `dspace-8.1-dist-NNN` |
+| `ndscprm/dspace` (backend) | `docker/backend/Dockerfile` | `.github/workflows/backend-image.yml` | `dspace-8.1-NNN` e `dspace-8.1-NNN-AAAAMMDD` |
+| `ndscprm/dspace-angular` (frontend) | `Dockerfile.dist` | `.github/workflows/frontend-image.yml` | `dspace-8.1-dist-NNN` e `dspace-8.1-dist-NNN-AAAAMMDD` |
 
 * Push e pull request na `rigeo` só constroem a imagem (amd64) e rodam o teste de fumaça (`.github/scripts/*-smoke-test.sh`), sem publicar.
-* A publicação é manual (`workflow_dispatch`, a partir da `rigeo`): constrói amd64 e arm64 e publica com a próxima tag da sequência (`.github/scripts/next-tag.sh`). Tags existentes não são sobrescritas.
+* A publicação é manual (`workflow_dispatch`, a partir da `rigeo`): constrói amd64 e arm64 e publica com a próxima tag da sequência (`.github/scripts/next-tag.sh`) e com uma tag estática que acrescenta a data do build em UTC (`-AAAAMMDD`), as duas no mesmo manifesto. Como os Dockerfiles rodam `apt-get upgrade`, a data indica até quando as atualizações do sistema foram aplicadas. Tags existentes não são sobrescritas.
 * O botão "Run workflow" só aparece no GitHub quando o workflow existe na branch padrão (`main`). Enquanto ele estiver só na `rigeo`, dispare pela CLI (o workflow precisa ter rodado uma vez na `rigeo`, por push ou pull request):
 
 ``` bash
